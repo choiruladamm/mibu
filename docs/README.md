@@ -7,6 +7,7 @@ These documents are the source of truth for product decisions, calculations, and
 | Document | Contents |
 | --- | --- |
 | [MVP](mvp.md) | Scope, architecture, data model, and calculations |
+| [Backend release specification](backend.md) | Accounts, offline sync, backup, and restore planned for the first backend release |
 | [Features](features.md) | Screens, shared components, and entities |
 | [Payday cycle](payday-cycle.md) | Payday periods and date resolution |
 | [Changing payday](payday-change.md) | Period boundaries when payday changes |

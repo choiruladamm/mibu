@@ -86,7 +86,7 @@ The current database tables are `Profiles`, `Categories`, `Transactions`, `Perio
 
 ### Future sync shape
 
-If sync is added later, upload rows whose `updatedAt` is newer than the last sync, including rows with `deletedAt`, so deletions propagate. Account ownership and conflict handling still need a product and technical decision. IDs do not need to change.
+The [backend release specification](backend.md#offline-first-sync) defines account ownership, change ordering, and deletion propagation for the planned offline-first release. Existing IDs carry over.
 
 ## Business rules
 
