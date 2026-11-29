@@ -15,6 +15,10 @@ v1 is the released baseline (tag `release-baseline`, commit `937e55f`). Real dat
 
 Write migrations by hand; `drift_dev make-migrations` is not used here.
 
+## Sync outbox triggers
+
+Synced tables have outbox triggers built from `syncedTableColumns` (`lib/data/database/sync.dart`). Adding, renaming, or removing a synced column in schema vN: add it to `syncedTableColumns` and `contracts/sync/`, freeze the previous column list for older `from < N` steps so a v1 → vN upgrade never references a column that does not exist yet, and in the `from < N` step `DROP TRIGGER IF EXISTS` then recreate all triggers. Device-local columns stay out of the list.
+
 ## Test databases
 
 ```dart

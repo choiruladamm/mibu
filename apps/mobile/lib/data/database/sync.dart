@@ -96,6 +96,11 @@ const _sqlUuidV4 =
 
 /// `CREATE TRIGGER` statements for every synced table (AFTER INSERT and AFTER
 /// UPDATE). Executed in both `onCreate` and the v2 `onUpgrade` step.
+///
+/// These reflect the current columns. When a later schema version changes a
+/// synced table, freeze the v2 column list for the `from < 2` step (a v1 → vN
+/// upgrade runs it before the new columns exist), then drop and recreate the
+/// triggers in the new version's step. See `.claude/rules/database.md`.
 List<String> syncTriggerStatements() {
   final statements = <String>[];
   for (final MapEntry(key: table, value: columns)
