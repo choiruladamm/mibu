@@ -7,6 +7,7 @@ import 'package:uuid/uuid.dart';
 import '../../domain/models/finance.dart';
 import '../../domain/period.dart';
 import 'seed.dart';
+import 'sync.dart';
 
 part 'app_database.g.dart';
 
@@ -96,8 +97,54 @@ class PeriodRules extends Table with SyncColumns {
       textEnum<PaydayShift>().withDefault(Constant(PaydayShift.none.name))();
 }
 
+/// Pending local mutations written by SQLite triggers on synced tables.
+/// Removed only once the server acknowledges them.
+@DataClassName('OutboxRow')
+@TableIndex(name: 'outbox_entity_record', columns: {#entity, #recordId})
+class Outbox extends Table {
+  @override
+  String get tableName => 'outbox';
+
+  IntColumn get seq => integer().autoIncrement()();
+  TextColumn get mutationId => text().unique()();
+  TextColumn get groupId => text().nullable()();
+  TextColumn get entity => text()();
+  TextColumn get recordId => text()();
+  TextColumn get fields => text()();
+  DateTimeColumn get createdAt => dateTime().clientDefault(DateTime.now)();
+}
+
+/// Single-row sync metadata read by outbox triggers (`applying`,
+/// `current_group`) and per-account binding (`account_id`, `last_sync_id`).
+@DataClassName('SyncStateRow')
+class SyncState extends Table {
+  @override
+  String get tableName => 'sync_state';
+
+  IntColumn get id => integer().withDefault(const Constant(1))();
+  TextColumn get accountId => text().nullable()();
+  IntColumn get lastSyncId => integer().withDefault(const Constant(0))();
+  BoolColumn get applying => boolean().withDefault(const Constant(false))();
+  TextColumn get currentGroup => text().nullable()();
+
+  @override
+  Set<Column> get primaryKey => {id};
+
+  @override
+  List<String> get customConstraints => const ['CHECK (id = 1)'];
+}
+
 @DriftDatabase(
-  tables: [Profiles, Categories, Transactions, PeriodRules, Budgets, Limits],
+  tables: [
+    Profiles,
+    Categories,
+    Transactions,
+    PeriodRules,
+    Budgets,
+    Limits,
+    Outbox,
+    SyncState,
+  ],
 )
 class AppDatabase extends _$AppDatabase {
   AppDatabase([
@@ -105,7 +152,7 @@ class AppDatabase extends _$AppDatabase {
     this._now = DateTime.now,
     this._seed = seedFixture,
     this._reset = false,
-  ]) : super(executor ?? driftDatabase(name: 'mibu'));
+  ]) : super(executor ?? driftDatabase(name: legacyDatabaseName));
 
   final DateTime Function() _now;
 
@@ -120,36 +167,76 @@ class AppDatabase extends _$AppDatabase {
   // changes require a version bump, an onUpgrade step, and a migration
   // test with the old schema. Never edit a released schema in place.
   @override
-  int get schemaVersion => 1;
+  int get schemaVersion => 2;
 
-  /// Permanently remove rows soft-deleted over a day ago. Keep categories
-  /// referenced by any entry.
+  /// Permanently remove rows soft-deleted over a day ago whose delete has been
+  /// acknowledged (no pending outbox entry). Keep categories still referenced
+  /// by any transaction or by a limit with a pending outbox entry.
   Future<void> purgeDeleted() async {
     final cutoff = _now().subtract(const Duration(days: 1));
-    await (delete(
-      transactions,
-    )..where((t) => t.deletedAt.isSmallerThanValue(cutoff))).go();
-    final used = selectOnly(transactions)
+    JoinedSelectStatement<HasResultSet, dynamic> pending(String entity) =>
+        selectOnly(outbox)
+          ..addColumns([outbox.recordId])
+          ..where(outbox.entity.equals(entity));
+
+    await (delete(transactions)..where(
+          (t) =>
+              t.deletedAt.isSmallerThanValue(cutoff) &
+              t.id.isNotInQuery(pending('transactions')),
+        ))
+        .go();
+
+    final usedByTx = selectOnly(transactions)
       ..addColumns([transactions.categoryId])
       ..where(transactions.categoryId.isNotNull());
+    final usedByPendingLimit = selectOnly(limits)
+      ..addColumns([limits.categoryId])
+      ..where(limits.id.isInQuery(pending('limits')));
+    final pendingCategories = pending('categories');
+
     final gone = selectOnly(categories)
       ..addColumns([categories.id])
       ..where(
         categories.deletedAt.isSmallerThanValue(cutoff) &
-            categories.id.isNotInQuery(used),
+            categories.id.isNotInQuery(usedByTx) &
+            categories.id.isNotInQuery(usedByPendingLimit) &
+            categories.id.isNotInQuery(pendingCategories),
       );
+
     await (delete(limits)..where((l) => l.categoryId.isInQuery(gone))).go();
     await (delete(categories)..where(
           (c) =>
-              c.deletedAt.isSmallerThanValue(cutoff) & c.id.isNotInQuery(used),
+              c.deletedAt.isSmallerThanValue(cutoff) &
+              c.id.isNotInQuery(usedByTx) &
+              c.id.isNotInQuery(usedByPendingLimit) &
+              c.id.isNotInQuery(pendingCategories),
         ))
         .go();
   }
 
+  Future<void> _initSyncV2() async {
+    await into(syncState).insert(
+      const SyncStateCompanion(id: Value(1)),
+      mode: InsertMode.insertOrIgnore,
+    );
+    for (final sql in syncTriggerStatements()) {
+      await customStatement(sql);
+    }
+  }
+
   @override
   MigrationStrategy get migration => MigrationStrategy(
+    onCreate: (m) async {
+      await m.createAll();
+      await _initSyncV2();
+    },
     onUpgrade: (m, from, to) async {
-      // if (from < 2) await m.addColumn(table, table.column);
+      if (from < 2) {
+        await m.createTable(outbox);
+        await m.createIndex(outboxEntityRecord);
+        await m.createTable(syncState);
+        await _initSyncV2();
+      }
     },
     beforeOpen: (details) async {
       await customStatement('PRAGMA foreign_keys = ON');
@@ -163,6 +250,7 @@ class AppDatabase extends _$AppDatabase {
           await delete(budgets).go();
           await delete(profiles).go();
           await delete(periodRules).go();
+          await delete(outbox).go();
         });
       }
       await _seed(this, _now());

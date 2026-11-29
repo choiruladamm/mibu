@@ -74,6 +74,8 @@ void main() {
           ),
         );
     await deleteCat(free.id, old); // referenced by nothing
+    // Simulate acknowledged sync outbox so soft-deleted rows are eligible for purge.
+    await db.delete(db.outbox).go();
     await db.close();
 
     final again = AppDatabase(NativeDatabase(file), () => now, seedFixture);
@@ -86,4 +88,98 @@ void main() {
     expect(keptCats.any((c) => c.id == a.categoryId), isTrue);
     expect(keptCats.any((c) => c.id == free.id), isFalse);
   });
+
+  test(
+    'purgeDeleted keeps soft-deleted rows with unacknowledged outbox entries',
+    () async {
+      final dir = await Directory.systemTemp.createTemp('mibu');
+      addTearDown(() => dir.delete(recursive: true));
+      final file = File('${dir.path}/mibu.sqlite');
+      final now = DateTime(2026, 10, 14, 14, 50);
+      final old = now.subtract(const Duration(days: 2));
+
+      final db = AppDatabase(NativeDatabase(file), () => now, (_, _) async {});
+      final cat1 = await db
+          .into(db.categories)
+          .insertReturning(
+            CategoriesCompanion.insert(
+              emoji: '🍜',
+              name: 'makan',
+              kind: CategoryKind.expense,
+            ),
+          );
+      final catWithPendingLimit = await db
+          .into(db.categories)
+          .insertReturning(
+            CategoriesCompanion.insert(
+              emoji: '☕',
+              name: 'ngopi',
+              kind: CategoryKind.expense,
+            ),
+          );
+      final pendingLimit = await db
+          .into(db.limits)
+          .insertReturning(
+            LimitsCompanion.insert(
+              categoryId: catWithPendingLimit.id,
+              periodStart: DateTime(2026, 10, 1),
+              periodEnd: DateTime(2026, 11, 1),
+              amount: const Value(300000),
+            ),
+          );
+      final tx = await db
+          .into(db.transactions)
+          .insertReturning(
+            TransactionsCompanion.insert(
+              amount: -25000,
+              categoryId: Value(cat1.id),
+              at: old,
+            ),
+          );
+      // Clear initial insert outbox rows, then soft-delete everything.
+      await db.delete(db.outbox).go();
+      await (db.update(db.transactions)..where((t) => t.id.equals(tx.id)))
+          .write(TransactionsCompanion(deletedAt: Value(old)));
+      await (db.update(db.categories)..where((c) => c.id.equals(cat1.id)))
+          .write(CategoriesCompanion(deletedAt: Value(old)));
+      await (db.update(db.categories)
+            ..where((c) => c.id.equals(catWithPendingLimit.id)))
+          .write(CategoriesCompanion(deletedAt: Value(old)));
+      // Acknowledge catWithPendingLimit's delete, but leave a pending outbox
+      // entry on its limit so FK constraints remain valid.
+      await (db.delete(
+        db.outbox,
+      )..where((o) => o.recordId.equals(catWithPendingLimit.id))).go();
+      await (db.update(db.limits)..where((l) => l.id.equals(pendingLimit.id)))
+          .write(const LimitsCompanion(amount: Value(null)));
+      await db.close();
+
+      // Reopen triggers purgeDeleted(): nothing with a pending outbox row goes.
+      final reopened = AppDatabase(
+        NativeDatabase(file),
+        () => now,
+        (_, _) async {},
+      );
+      expect(
+        (await reopened.select(reopened.transactions).get()).map((t) => t.id),
+        contains(tx.id),
+      );
+      expect(
+        (await reopened.select(reopened.categories).get()).map((c) => c.id),
+        containsAll([cat1.id, catWithPendingLimit.id]),
+      );
+      expect(
+        (await reopened.select(reopened.limits).get()).map((l) => l.id),
+        contains(pendingLimit.id),
+      );
+
+      // Once outbox entries are acknowledged, purgeDeleted removes all of them.
+      await reopened.delete(reopened.outbox).go();
+      await reopened.purgeDeleted();
+      expect(await reopened.select(reopened.transactions).get(), isEmpty);
+      expect(await reopened.select(reopened.categories).get(), isEmpty);
+      expect(await reopened.select(reopened.limits).get(), isEmpty);
+      await reopened.close();
+    },
+  );
 }
