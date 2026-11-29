@@ -20,12 +20,15 @@
       },
       {
         "mutation_id": "550e8400-e29b-41d4-a716-446655440101",
-        "group_id": "550e8400-e29b-41d4-a716-446655440200",
-        "entity": "categories",
-        "id": "550e8400-e29b-41d4-a716-446655440002",
+        "group_id": "550e8400-e29b-41d4-a716-446655440201",
+        "entity": "transactions",
+        "id": "550e8400-e29b-41d4-a716-446655440011",
         "patch": {
-          "updated_at": "2026-10-15T12:30:00Z",
-          "deleted_at": "2026-10-15T12:30:00Z"
+          "amount": -25000,
+          "category_id": "550e8400-e29b-41d4-a716-446655440099",
+          "at": "2026-10-15T12:35:00Z",
+          "created_at": "2026-10-15T12:35:00Z",
+          "updated_at": "2026-10-15T12:35:00Z"
         }
       }
     ]
@@ -42,6 +45,7 @@
         "status": "rejected",
         "error": "unknown category"
       }
-    ]
+    ],
+    "sync_id": 42
   }
 }

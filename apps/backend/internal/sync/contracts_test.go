@@ -1,57 +1,52 @@
 package sync_test
 
 import (
+	"bytes"
 	"encoding/json"
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
+
+	"github.com/google/uuid"
+
+	mibusync "github.com/choiruladamm/mibu/apps/backend/internal/sync"
+)
+
+const (
+	testFieldID         = "id"
+	testFieldCreatedAt  = "created_at"
+	testFieldUpdatedAt  = "updated_at"
+	testFieldDeletedAt  = "deleted_at"
+	testFieldAmount     = "amount"
+	testFieldCategoryID = "category_id"
+	testFieldPlace      = "place"
+	testFieldNote       = "note"
+	testKeyMutations    = "mutations"
+	testTxUUID          = "550e8400-e29b-41d4-a716-446655440010"
 )
 
 type fieldSpec struct {
-	Type       string `json:"type"`
-	Nullable   bool   `json:"nullable"`
-	References string `json:"references,omitempty"`
-	Default    any    `json:"default,omitempty"`
-	Values     []any  `json:"values,omitempty"`
+	Type       string   `json:"type"`
+	Nullable   bool     `json:"nullable"`
+	References string   `json:"references,omitempty"`
+	Default    any      `json:"default,omitempty"`
+	Values     []string `json:"values,omitempty"`
 }
 
 type entityFixture struct {
 	Entity  string               `json:"entity"`
 	Fields  map[string]fieldSpec `json:"fields"`
-	Example map[string]any       `json:"example"`
-}
-
-type pushMutation struct {
-	MutationID string         `json:"mutation_id"`
-	GroupID    string         `json:"group_id"`
-	Entity     string         `json:"entity"`
-	ID         string         `json:"id"`
-	Patch      map[string]any `json:"patch"`
-}
-
-type pushResult struct {
-	MutationID string `json:"mutation_id"`
-	Status     string `json:"status"`
-	SyncID     int64  `json:"sync_id,omitempty"`
-	Error      string `json:"error,omitempty"`
+	Example mibusync.Patch       `json:"example"`
 }
 
 type pushFixture struct {
 	Request struct {
-		Mutations []pushMutation `json:"mutations"`
+		Mutations []mibusync.Mutation `json:"mutations"`
 	} `json:"request"`
-	Response struct {
-		Results []pushResult `json:"results"`
-	} `json:"response"`
-}
-
-type pullRecord struct {
-	Entity string         `json:"entity"`
-	ID     string         `json:"id"`
-	SyncID int64          `json:"sync_id"`
-	Data   map[string]any `json:"data"`
+	Response mibusync.PushResponse `json:"response"`
 }
 
 type pullFixture struct {
@@ -59,40 +54,28 @@ type pullFixture struct {
 		After int64 `json:"after"`
 		Limit int   `json:"limit"`
 	} `json:"request"`
-	Response struct {
-		Records []pullRecord `json:"records"`
-		SyncID  int64        `json:"sync_id"`
-		HasMore bool         `json:"has_more"`
-	} `json:"response"`
+	Response mibusync.PullResponse `json:"response"`
+}
+
+func contractsDirFS() fs.FS {
+	return os.DirFS(filepath.Join("..", "..", "..", "..", "contracts", "sync"))
 }
 
 func TestSyncContractFixtures(t *testing.T) {
 	t.Parallel()
 
-	contractsDir := filepath.Join("..", "..", "..", "..", "contracts", "sync")
-	contractsFS := os.DirFS(contractsDir)
+	contractsFS := contractsDirFS()
 
 	entries, err := fs.ReadDir(contractsFS, ".")
 	if err != nil {
 		t.Fatalf("read contracts directory: %v", err)
 	}
 
-	expectedEntities := map[string]bool{
-		"profiles":     false,
-		"categories":   false,
-		"transactions": false,
-		"budgets":      false,
-		"limits":       false,
-		"period_rules": false,
-	}
+	serverSpecs := mibusync.AllEntities()
+	seenEntities := make(map[string]bool, len(serverSpecs))
 
-	allowedTypes := map[string]bool{
-		"uuid":      true,
-		"timestamp": true,
-		"integer":   true,
-		"string":    true,
-		"boolean":   true,
-		"enum":      true,
+	for name := range serverSpecs {
+		seenEntities[name] = false
 	}
 
 	var sawPush, sawPull bool
@@ -113,22 +96,44 @@ func TestSyncContractFixtures(t *testing.T) {
 		case "push.example.json":
 			sawPush = true
 
-			validatePushFixture(t, raw, expectedEntities)
+			validatePushFixture(t, raw, seenEntities)
 		case "pull.example.json":
 			sawPull = true
 
-			validatePullFixture(t, raw, expectedEntities)
+			validatePullFixture(t, raw, seenEntities)
 		default:
-			entityName := strings.TrimSuffix(name, ".json")
-			if _, ok := expectedEntities[entityName]; ok {
-				expectedEntities[entityName] = true
-			}
-
-			validateEntityFixture(t, entityName, raw, allowedTypes)
+			validateNamedEntityFixture(t, name, raw, serverSpecs, seenEntities)
 		}
 	}
 
-	for entity, seen := range expectedEntities {
+	assertAllFixturesSeen(t, seenEntities, sawPush, sawPull)
+}
+
+func validateNamedEntityFixture(
+	t *testing.T,
+	fileName string,
+	raw []byte,
+	serverSpecs map[string]mibusync.EntitySpec,
+	seenEntities map[string]bool,
+) {
+	t.Helper()
+
+	entityName := strings.TrimSuffix(fileName, ".json")
+
+	spec, ok := serverSpecs[entityName]
+	if !ok {
+		t.Fatalf("fixture %s has no matching server entity spec", fileName)
+	}
+
+	seenEntities[entityName] = true
+
+	validateEntityFixture(t, entityName, raw, spec)
+}
+
+func assertAllFixturesSeen(t *testing.T, seenEntities map[string]bool, sawPush, sawPull bool) {
+	t.Helper()
+
+	for entity, seen := range seenEntities {
 		if !seen {
 			t.Errorf("missing entity fixture %s.json", entity)
 		}
@@ -147,12 +152,15 @@ func validateEntityFixture(
 	t *testing.T,
 	expectedName string,
 	raw []byte,
-	allowedTypes map[string]bool,
+	serverSpec mibusync.EntitySpec,
 ) {
 	t.Helper()
 
+	dec := json.NewDecoder(bytes.NewReader(raw))
+	dec.UseNumber()
+
 	var fixture entityFixture
-	if err := json.Unmarshal(raw, &fixture); err != nil {
+	if err := dec.Decode(&fixture); err != nil {
 		t.Fatalf("parse %s.json: %v", expectedName, err)
 	}
 
@@ -160,26 +168,122 @@ func validateEntityFixture(
 		t.Errorf("%s.json: got entity %q, want %q", expectedName, fixture.Entity, expectedName)
 	}
 
-	for _, required := range []string{"id", "created_at", "updated_at", "deleted_at"} {
-		if _, ok := fixture.Fields[required]; !ok {
-			t.Errorf("%s.json: missing sync column %q", expectedName, required)
+	assertSyncColumnsAndProfileScope(t, expectedName, fixture.Fields)
+	assertFixtureFieldsMatchServer(t, expectedName, fixture, serverSpec)
+	assertExamplePassesServerValidation(t, expectedName, fixture.Example, serverSpec)
+}
+
+func assertSyncColumnsAndProfileScope(t *testing.T, entity string, fields map[string]fieldSpec) {
+	t.Helper()
+
+	for _, required := range []string{testFieldID, testFieldCreatedAt, testFieldUpdatedAt, testFieldDeletedAt} {
+		if _, ok := fields[required]; !ok {
+			t.Errorf("%s.json: missing sync column %q", entity, required)
 		}
 	}
 
-	for field, spec := range fixture.Fields {
-		if !allowedTypes[spec.Type] {
-			t.Errorf("%s.json: field %q has unknown type %q", expectedName, field, spec.Type)
+	if entity != mibusync.EntityProfiles {
+		return
+	}
+
+	for _, localOnly := range []string{"hide_amounts", "recent_searches"} {
+		if _, ok := fields[localOnly]; ok {
+			t.Errorf("profiles.json must not include device-local field %q", localOnly)
+		}
+	}
+}
+
+func assertFixtureFieldsMatchServer(
+	t *testing.T,
+	entity string,
+	fixture entityFixture,
+	serverSpec mibusync.EntitySpec,
+) {
+	t.Helper()
+
+	if len(fixture.Fields) != len(serverSpec.Fields) {
+		t.Errorf(
+			"%s.json: field count = %d, server spec has %d",
+			entity,
+			len(fixture.Fields),
+			len(serverSpec.Fields),
+		)
+	}
+
+	for field, fspec := range fixture.Fields {
+		srvField, ok := serverSpec.Fields[field]
+		if !ok {
+			t.Errorf("%s.json: field %q missing in server spec", entity, field)
+
+			continue
 		}
 
+		assertFieldSpecMatches(t, entity, field, fspec, srvField)
+
 		if _, ok := fixture.Example[field]; !ok {
-			t.Errorf("%s.json: example missing field %q", expectedName, field)
+			t.Errorf("%s.json: example missing field %q", entity, field)
 		}
 	}
 
 	for field := range fixture.Example {
 		if _, ok := fixture.Fields[field]; !ok {
-			t.Errorf("%s.json: example has undeclared field %q", expectedName, field)
+			t.Errorf("%s.json: example has undeclared field %q", entity, field)
 		}
+	}
+}
+
+func assertExamplePassesServerValidation(
+	t *testing.T,
+	entity string,
+	example mibusync.Patch,
+	serverSpec mibusync.EntitySpec,
+) {
+	t.Helper()
+
+	exampleID, ok := example[testFieldID].(string)
+	if !ok {
+		t.Fatalf("%s.json: example id is not a string", entity)
+	}
+
+	userID := uuid.MustParse(exampleID)
+	if _, err := mibusync.ValidatePatch(serverSpec, exampleID, userID, example, true); err != nil {
+		t.Errorf("%s.json: example failed server ValidatePatch: %v", entity, err)
+	}
+}
+
+func assertFieldSpecMatches(
+	t *testing.T,
+	entity string,
+	field string,
+	fixture fieldSpec,
+	server mibusync.FieldSpec,
+) {
+	t.Helper()
+
+	if fixture.Type != server.Type.String() {
+		t.Errorf("%s.%s: fixture type %q != server type %q", entity, field, fixture.Type, server.Type)
+	}
+
+	if fixture.Nullable != server.IsNullable {
+		t.Errorf("%s.%s: fixture nullable=%v != server nullable=%v", entity, field, fixture.Nullable, server.IsNullable)
+	}
+
+	if !slices.Equal(fixture.Values, server.Values) {
+		t.Errorf("%s.%s: fixture values %v != server values %v", entity, field, fixture.Values, server.Values)
+	}
+
+	wantRef := ""
+	if server.RefEntity != "" {
+		wantRef = server.RefEntity + ".id"
+	}
+
+	if fixture.References != wantRef {
+		t.Errorf("%s.%s: fixture references %q != server references %q", entity, field, fixture.References, wantRef)
+	}
+
+	fixtureHasDefault := fixture.Default != nil
+	if fixtureHasDefault != server.HasDefault {
+		t.Errorf("%s.%s: fixture hasDefault=%v != server hasDefault=%v", entity, field, fixtureHasDefault, server.HasDefault)
 	}
 }
 
@@ -201,6 +305,10 @@ func validatePushFixture(t *testing.T, raw []byte, knownEntities map[string]bool
 			len(fixture.Response.Results),
 			len(fixture.Request.Mutations),
 		)
+	}
+
+	if fixture.Response.SyncID <= 0 {
+		t.Errorf("push.example.json: expected positive response sync_id, got %d", fixture.Response.SyncID)
 	}
 
 	for i, m := range fixture.Request.Mutations {

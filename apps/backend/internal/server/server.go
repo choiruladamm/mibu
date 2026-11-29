@@ -11,6 +11,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/choiruladamm/mibu/apps/backend/internal/auth"
+	"github.com/choiruladamm/mibu/apps/backend/internal/sync"
 )
 
 const healthPingTimeout = 2 * time.Second
@@ -64,6 +65,8 @@ func New(pool *pgxpool.Pool, opts Options) *fiber.App {
 			Window:     opts.PasswordLimitWindow,
 		},
 	})
+
+	sync.RegisterRoutes(app, pool)
 
 	return app
 }
