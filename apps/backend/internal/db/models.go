@@ -19,10 +19,27 @@ type Identity struct {
 	CreatedAt time.Time
 }
 
+type Mutation struct {
+	UserID     uuid.UUID
+	MutationID string
+	SyncID     *int64
+	Result     []byte
+	CreatedAt  time.Time
+}
+
 type PasswordCredential struct {
 	UserID       uuid.UUID
 	PasswordHash string
 	UpdatedAt    time.Time
+}
+
+type Record struct {
+	UserID    uuid.UUID
+	Entity    string
+	ID        string
+	Data      []byte
+	FieldSync []byte
+	SyncID    int64
 }
 
 type Session struct {
