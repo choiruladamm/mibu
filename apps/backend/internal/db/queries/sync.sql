@@ -43,3 +43,11 @@ FROM records
 WHERE user_id = $1 AND sync_id > $2
 ORDER BY sync_id ASC
 LIMIT $3;
+
+-- name: MaxSyncID :one
+SELECT COALESCE(MAX(sync_id), 0)::bigint AS sync_id
+FROM records
+WHERE user_id = $1;
+
+-- name: NotifySync :exec
+SELECT pg_notify('sync', sqlc.arg('payload')::text);

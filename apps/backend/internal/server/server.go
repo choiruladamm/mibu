@@ -24,6 +24,8 @@ type Options struct {
 	PasswordIPLimit     int
 	PasswordEmailLimit  int
 	PasswordLimitWindow time.Duration
+	// SyncHub serves /sync/ws when set.
+	SyncHub *sync.Hub
 }
 
 // New constructs the Fiber HTTP application with middleware and routes.
@@ -66,7 +68,7 @@ func New(pool *pgxpool.Pool, opts Options) *fiber.App {
 		},
 	})
 
-	sync.RegisterRoutes(app, pool)
+	sync.RegisterRoutes(app, pool, opts.SyncHub)
 
 	return app
 }
