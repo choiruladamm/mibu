@@ -6,6 +6,7 @@ import '../../domain/csv.dart';
 import '../../domain/models/finance.dart';
 import '../../domain/period.dart';
 import '../database/app_database.dart';
+import '../database/sync.dart';
 
 /// Balance-related sums derived from `transactions`, keyed by period label.
 /// Nothing carries over between periods (docs/period-ledger.md).
@@ -218,7 +219,7 @@ class FinanceRepository {
     required int payday,
     required Set<String> pockets,
     required DateTime now,
-  }) => _db.transaction(() async {
+  }) => withSyncGroup(_db, () async {
     final p = _db.profiles;
     // Stamp starter limits in the period containing [now], so they apply now.
     final period = PaydayCycleResolver(
@@ -679,7 +680,7 @@ class FinanceRepository {
   /// [undoImport].
   Future<({List<String> txIds, List<String> categoryIds})> importCsv(
     CsvImport plan,
-  ) => _db.transaction(() async {
+  ) => withSyncGroup(_db, () async {
     final c = _db.categories;
     final ids = {
       for (final r in await (_db.select(
@@ -734,7 +735,7 @@ class FinanceRepository {
 
   /// "batalin" on the import toast: soft-deletes what [importCsv] wrote.
   Future<void> undoImport(List<String> txIds, List<String> categoryIds) =>
-      _db.transaction(() async {
+      withSyncGroup(_db, () async {
         final now = DateTime.now();
         await (_db.update(_tx)..where((t) => t.id.isIn(txIds))).write(
           TransactionsCompanion(deletedAt: Value(now), updatedAt: Value(now)),
@@ -777,7 +778,7 @@ class FinanceRepository {
     PaydayShift shift = PaydayShift.previousWorkday,
     required PeriodResolver periods,
     required DateTime now,
-  }) => _db.transaction(() async {
+  }) => withSyncGroup(_db, () async {
     await (_db.update(_db.profiles)..where((p) => p.deletedAt.isNull())).write(
       ProfilesCompanion(payday: Value(day), updatedAt: Value(DateTime.now())),
     );
@@ -846,22 +847,16 @@ class FinanceRepository {
         ),
       );
 
-  /// 05.1 hide amounts.
+  /// 05.1 hide amounts (device-local, not synced).
   Future<void> setHideAmounts(HideAmounts hide) =>
       (_db.update(_db.profiles)..where((p) => p.deletedAt.isNull())).write(
-        ProfilesCompanion(
-          hideAmounts: Value(hide),
-          updatedAt: Value(DateTime.now()),
-        ),
+        ProfilesCompanion(hideAmounts: Value(hide)),
       );
 
-  /// 08.1b recent searches.
+  /// 08.1b recent searches (device-local, not synced).
   Future<void> setRecentSearches(List<String> recent) =>
       (_db.update(_db.profiles)..where((p) => p.deletedAt.isNull())).write(
-        ProfilesCompanion(
-          recentSearches: Value(recent.join('\n')),
-          updatedAt: Value(DateTime.now()),
-        ),
+        ProfilesCompanion(recentSearches: Value(recent.join('\n'))),
       );
 
   /// Entries and positive expenses for one category in [period], used by the
@@ -915,7 +910,7 @@ class FinanceRepository {
     required CategoryKind kind,
     required int? monthlyLimit,
     required Period period,
-  }) => _db.transaction(() async {
+  }) => withSyncGroup(_db, () async {
     final c = _db.categories;
     final last = c.sortOrder.max();
     final row = await (_db.selectOnly(c)..addColumns([last])).getSingle();
@@ -942,7 +937,7 @@ class FinanceRepository {
     required CategoryKind kind,
     required int? monthlyLimit,
     required Period period,
-  }) => _db.transaction(() async {
+  }) => withSyncGroup(_db, () async {
     await (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(
       CategoriesCompanion(
         emoji: Value(emoji),
@@ -973,21 +968,24 @@ class FinanceRepository {
       kind == CategoryKind.income ? null : limit;
 
   /// 07.1 "tahan & geser": [ids] in their new order.
-  Future<void> reorderCategories(List<String> ids) => _db.batch((b) {
-    final now = DateTime.now();
-    for (final (i, id) in ids.indexed) {
-      b.update(
-        _db.categories,
-        CategoriesCompanion(sortOrder: Value(i), updatedAt: Value(now)),
-        where: (c) => c.id.equals(id),
-      );
-    }
-  });
+  Future<void> reorderCategories(List<String> ids) => withSyncGroup(
+    _db,
+    () => _db.batch((b) {
+      final now = DateTime.now();
+      for (final (i, id) in ids.indexed) {
+        b.update(
+          _db.categories,
+          CategoriesCompanion(sortOrder: Value(i), updatedAt: Value(now)),
+          where: (c) => c.id.equals(id),
+        );
+      }
+    }),
+  );
 
   /// 07.4: moves the category's entries to [moveTo] (null = uncategorized),
   /// then soft-deletes it. Returns moved entry IDs for [undoDeleteCategory].
   Future<List<String>> deleteCategory(String id, {required String? moveTo}) =>
-      _db.transaction(() async {
+      withSyncGroup(_db, () async {
         final now = DateTime.now();
         final moved =
             await (_db.update(
@@ -1006,7 +1004,7 @@ class FinanceRepository {
 
   /// "batalin" on 07.4: restores the category and moves [txIds] back.
   Future<void> undoDeleteCategory(String id, List<String> txIds) =>
-      _db.transaction(() async {
+      withSyncGroup(_db, () async {
         final now = DateTime.now();
         await (_db.update(_db.categories)..where((c) => c.id.equals(id))).write(
           CategoriesCompanion(
