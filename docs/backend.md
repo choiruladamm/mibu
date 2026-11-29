@@ -50,7 +50,7 @@ The design follows Linear's sync model: the server assigns one global, increasin
 
 ### Scope
 
-Sync transactions, categories and pockets, budgets, limits, period rules, and the profile fields those features need. Device-local settings, such as the app lock, stay on the device. The profile row uses the user ID as its ID, so an account has one profile across devices.
+Sync transactions, categories and pockets, budgets, limits, period rules, and the profile fields those features need. Synced profile fields are `payday`, `onboarded_at`, and `pockets_intro_seen`. Device-local settings stay on the device: the app lock, `hide_amounts`, and `recent_searches`. The profile row uses the user ID as its ID, so an account has one profile across devices.
 
 ### Server storage
 
@@ -60,7 +60,7 @@ Sync transactions, categories and pockets, budgets, limits, period rules, and th
 
 ### Push
 
-- A local edit and its outbox entry commit in the same Drift transaction. SQLite triggers on each synced table write the outbox entry with only the changed fields, so repository code does not enqueue by hand.
+- A local edit and its outbox entry commit in the same Drift transaction. SQLite triggers on each synced table write the outbox entry with the names of the changed fields, so repository code does not enqueue by hand. At push time the client builds each patch from the row's current values for those fields, and coalesces entries for the same record.
 - `POST /sync/push` sends a batch of `{mutation_id, group_id, entity, id, patch}`. The server applies a batch in one PostgreSQL transaction and assigns each accepted mutation the next sync ID.
 - Operations that change related records together, such as moving a category's transactions and deleting the category, share a `group_id`. The client never splits a group across batches.
 - A mutation ID the server has already applied returns its original result and does not become a newer change.
@@ -70,7 +70,8 @@ Sync transactions, categories and pockets, budgets, limits, period rules, and th
 ### Pull and realtime
 
 - `GET /sync/pull?after=<sync_id>` returns the account's records changed after that sync ID, in pages. A new device or account pulls from zero.
-- Pulled records are written with an applying flag that the outbox triggers skip, so they are not re-enqueued.
+- Pulled records are written with an applying flag that the outbox triggers skip, so they are not re-enqueued. A pulled change never overwrites a field that still has a pending local change; that local value is pushed later and wins by server order.
+- The server serializes pushes per account (row lock on the user), so sync IDs become visible to that account's pulls in increasing order and a cursor never skips a late commit.
 - Clients keep a WebSocket open at `/sync/ws` while the app is in the foreground. After a commit the server runs `NOTIFY` for the account; every API instance holding that account's sockets sends `poke {sync_id}`, and clients pull.
 - Clients also sync on app start, resume, reconnect, and one second after a local write.
 
@@ -78,7 +79,7 @@ Sync transactions, categories and pockets, budgets, limits, period rules, and th
 
 - **Field-level last writer wins, by server order.** For each field, the change with the higher sync ID wins. Concurrent edits to different fields of the same record both survive.
 - **Delete beats a concurrent edit.** An edit that does not touch `deletedAt` leaves a deleted record deleted. Undo is an explicit change of `deletedAt` back to null.
-- **Same-period rows.** If two devices create budget or limit rows for the same period, the row with the higher sync ID is in force.
+- **Same-period rows.** If two devices create budget or limit rows for the same period, every device picks the same row: the latest `created_at`, then the greater ID.
 - **Older app versions.** Patches carry only changed fields, so an older app never overwrites fields it does not know. Clients send their app version; the API answers `426` below the minimum supported version and the app asks the user to update.
 - Client clocks (`createdAt`, `updatedAt`) are kept for display and never decide ordering.
 
@@ -86,7 +87,7 @@ Sync transactions, categories and pockets, budgets, limits, period rules, and th
 
 - After the first successful sign-in, the existing device ledger uploads through the normal push path. Row IDs and relationships are preserved, and the import is safe to retry or resume because every mutation is idempotent.
 - The legacy database file is bound to that account and renamed to the account's file, so a later account switch cannot import it into another account.
-- When a second device that already has local data signs in to the same account, both ledgers merge. Default categories with the same name and kind merge on the server during import, and their transactions are repointed in the same transaction.
+- When a second device that already has local data signs in to the same account, both ledgers merge. Before its first push, the device pulls the account and merges its local categories into server categories with the same name and kind: local transactions and limits are repointed and the duplicate local category is deleted locally without ever being pushed. The server never rewrites IDs.
 
 ## Release checks
 
