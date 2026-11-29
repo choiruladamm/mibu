@@ -86,7 +86,7 @@ The current database tables are `Profiles`, `Categories`, `Transactions`, `Perio
 
 ### Future sync shape
 
-The [backend release specification](backend.md#offline-first-sync) defines account ownership, change ordering, and deletion propagation for the planned offline-first release. Existing IDs carry over.
+The [backend release specification](backend.md#offline-first-sync) defines account ownership, field-level change ordering, and deletion propagation for the planned offline-first release. Existing IDs carry over.
 
 ## Business rules
 
