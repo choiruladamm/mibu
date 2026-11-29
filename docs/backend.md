@@ -20,14 +20,13 @@ mibu/
 │       ├── sqlc.yaml
 │       └── Dockerfile
 ├── contracts/sync/             JSON fixtures of the sync protocol, read by Go and Dart tests
-├── compose.yaml                local PostgreSQL for backend development and tests
 ├── docs/
 └── Makefile                    mobile targets plus backend-* targets
 ```
 
 - **Contract.** The sync protocol is shared through fixture files in `contracts/sync/`: one file per entity listing its fields and types, plus request and response examples for push and pull. Go tests decode them into the server types and Dart tests into the client types, so a field change that is missing on either side fails CI. No code generation crosses the language boundary.
-- **Make targets.** `make backend-run`, `backend-test`, `backend-gen` (sqlc), `backend-migrate`, and `db-up` (compose). `make check` runs the mobile and backend checks.
-- **CI.** One GitHub Actions workflow per app with path filters (`apps/mobile/**`, `apps/backend/**`, `contracts/**`). A contract change runs both.
+- **Make targets.** `make backend-run`, `backend-test`, `backend-gen` (sqlc), `backend-migrate`, and `db-create`, which creates the `mibu_dev` and `mibu_test` databases on the local PostgreSQL 17 (Homebrew `postgresql@17`, started with `brew services`). Local development needs no Docker. `make check` runs the mobile and backend checks.
+- **CI.** One GitHub Actions workflow per app with path filters (`apps/mobile/**`, `apps/backend/**`, `contracts/**`). A contract change runs both. Backend CI runs PostgreSQL 17 as a GitHub Actions service.
 
 ## Stack and deployment
 

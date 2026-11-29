@@ -2,7 +2,6 @@
 paths:
   - "apps/backend/**"
   - "contracts/**"
-  - "compose.yaml"
 ---
 
 # Go backend
@@ -23,4 +22,5 @@ Spec: `docs/backend.md`. Work tracked under #48; each child issue lists the skil
 
 - No skill covers GoFiber v3, pgx v5, sqlc, goose, or go-oidc: fetch their docs with ctx7 before using an API.
 - Skip `golang-swagger`: the contract lives in `contracts/sync/` fixtures, not OpenAPI.
+- Database: local Homebrew `postgresql@17` (`brew services run postgresql@17`), databases `mibu_dev` and `mibu_test` from `make db-create`. No Docker locally.
 - Keep it boring: no ORM, no DI framework, no interface with one implementation. Handlers call `internal/*` functions that take a `pgx` pool or transaction.
