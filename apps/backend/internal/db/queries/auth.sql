@@ -9,9 +9,12 @@ FROM users
 WHERE id = $1;
 
 -- name: GetUserByEmail :one
+-- Email is unique only among QA accounts; prefer the QA account, then the oldest.
 SELECT id, email, is_qa, created_at
 FROM users
-WHERE lower(email) = lower($1);
+WHERE lower(email) = lower($1)
+ORDER BY is_qa DESC, created_at
+LIMIT 1;
 
 -- name: DeleteUser :execrows
 DELETE FROM users

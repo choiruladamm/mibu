@@ -209,6 +209,34 @@ func TestGoogleSignInRejections(t *testing.T) {
 	}
 }
 
+// Google accounts are keyed by (issuer, subject); a shared or reused email must
+// not block sign-in or merge accounts.
+func TestGoogleSignInSharedEmail(t *testing.T) {
+	t.Parallel()
+
+	pool, _ := testdb.Open(t)
+	key := generateTestRSAKey(t)
+	verifier := newTestGoogleVerifier(t, &key.PublicKey, []string{testIOSClientID})
+	app := newAuthTestApp(t, pool, verifier, "", auth.PasswordLimitConfig{})
+	now := time.Now()
+
+	qaUser, err := auth.CreateQAUser(t.Context(), pool, "dewi@example.com", "strong-qa-pass-1")
+	if err != nil {
+		t.Fatalf("create qa user: %v", err)
+	}
+
+	first := signInGoogleOK(t, app, signTestRS256JWT(t, key, defaultTestClaims(now, "google-sub-a", testIOSClientID, "Dewi@example.com")), "iPhone")
+	second := signInGoogleOK(t, app, signTestRS256JWT(t, key, defaultTestClaims(now, "google-sub-b", testIOSClientID, "dewi@example.com")), "Pixel")
+
+	if first.User.ID == qaUser.ID || second.User.ID == qaUser.ID || first.User.ID == second.User.ID {
+		t.Fatalf("expected three distinct users, got qa=%s first=%s second=%s", qaUser.ID, first.User.ID, second.User.ID)
+	}
+
+	if _, err := auth.SetQAPassword(t.Context(), pool, "dewi@example.com", "strong-qa-pass-2"); err != nil {
+		t.Fatalf("set qa password with shared email: %v", err)
+	}
+}
+
 func TestQAPasswordSignInAndNoEnumeration(t *testing.T) {
 	t.Parallel()
 

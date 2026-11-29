@@ -6,7 +6,10 @@ CREATE TABLE users (
     created_at timestamptz NOT NULL DEFAULT now()
 );
 
-CREATE UNIQUE INDEX users_email_lower_uidx ON users (lower(email));
+-- Only QA accounts are looked up by email. Google accounts are keyed by
+-- identities (issuer, subject); their email may repeat or change.
+CREATE UNIQUE INDEX users_qa_email_lower_uidx ON users (lower(email)) WHERE is_qa;
+CREATE INDEX users_email_lower_idx ON users (lower(email));
 
 CREATE TABLE identities (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

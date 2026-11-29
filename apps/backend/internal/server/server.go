@@ -34,6 +34,15 @@ func New(pool *pgxpool.Pool, opts Options) *fiber.App {
 
 	app := fiber.New(fiber.Config{
 		ErrorHandler: errorHandler(logger),
+		// Behind Coolify's Traefik, c.IP() would be the proxy for every request and
+		// the password limiter would share one bucket. Traefik sets X-Real-Ip to the
+		// client address; trust it only from private/loopback proxy addresses.
+		TrustProxy:  true,
+		ProxyHeader: "X-Real-Ip",
+		TrustProxyConfig: fiber.TrustProxyConfig{
+			Loopback: true,
+			Private:  true,
+		},
 	})
 
 	app.Use(recoverer.New())
