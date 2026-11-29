@@ -9,24 +9,61 @@ import (
 	"github.com/gofiber/fiber/v3"
 	recoverer "github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/jackc/pgx/v5/pgxpool"
+
+	"github.com/choiruladamm/mibu/apps/backend/internal/auth"
 )
 
 const healthPingTimeout = 2 * time.Second
 
+// Options configures optional server dependencies and middleware behavior.
+type Options struct {
+	Logger              *slog.Logger
+	GoogleVerifier      auth.TokenVerifier
+	MinAppVersion       string
+	PasswordIPLimit     int
+	PasswordEmailLimit  int
+	PasswordLimitWindow time.Duration
+}
+
 // New constructs the Fiber HTTP application with middleware and routes.
-func New(pool *pgxpool.Pool, logger *slog.Logger) *fiber.App {
+func New(pool *pgxpool.Pool, opts Options) *fiber.App {
+	logger := opts.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
 
 	app := fiber.New(fiber.Config{
 		ErrorHandler: errorHandler(logger),
+		// Behind Coolify's Traefik, c.IP() would be the proxy for every request and
+		// the password limiter would share one bucket. Traefik sets X-Real-Ip to the
+		// client address; trust it only from private/loopback proxy addresses.
+		TrustProxy:  true,
+		ProxyHeader: "X-Real-Ip",
+		TrustProxyConfig: fiber.TrustProxyConfig{
+			Loopback: true,
+			Private:  true,
+		},
 	})
 
 	app.Use(recoverer.New())
 	app.Use(requestLogger(logger))
 
 	app.Get("/health", healthHandler(pool, logger))
+
+	if opts.MinAppVersion != "" {
+		if minVer, err := auth.ParseVersion(opts.MinAppVersion); err == nil {
+			app.Use(auth.MinAppVersionMiddleware(minVer))
+		}
+	}
+
+	auth.RegisterRoutes(app, pool, auth.HandlerConfig{
+		GoogleVerifier: opts.GoogleVerifier,
+		PasswordLimit: auth.PasswordLimitConfig{
+			IPLimit:    opts.PasswordIPLimit,
+			EmailLimit: opts.PasswordEmailLimit,
+			Window:     opts.PasswordLimitWindow,
+		},
+	})
 
 	return app
 }

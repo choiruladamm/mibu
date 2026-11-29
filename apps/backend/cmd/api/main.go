@@ -12,6 +12,7 @@ import (
 
 	"github.com/gofiber/fiber/v3"
 
+	"github.com/choiruladamm/mibu/apps/backend/internal/auth"
 	"github.com/choiruladamm/mibu/apps/backend/internal/db"
 	"github.com/choiruladamm/mibu/apps/backend/internal/server"
 )
@@ -58,7 +59,20 @@ func run(ctx context.Context) error {
 		return fmt.Errorf("migrate database: %w", err)
 	}
 
-	app := server.New(pool, logger)
+	var googleVerifier auth.TokenVerifier
+
+	if len(cfg.GoogleClientIDs) > 0 {
+		googleVerifier, err = auth.NewGoogleVerifier(startupCtx, cfg.GoogleClientIDs)
+		if err != nil {
+			return fmt.Errorf("init google verifier: %w", err)
+		}
+	}
+
+	app := server.New(pool, server.Options{
+		Logger:         logger,
+		GoogleVerifier: googleVerifier,
+		MinAppVersion:  cfg.MinAppVersion,
+	})
 	addr := ":" + cfg.Port
 
 	logger.InfoContext(ctx, "starting api server", "addr", addr, "env", cfg.Env)

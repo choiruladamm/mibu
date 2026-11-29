@@ -32,3 +32,5 @@ make backend-run   # start the Go API server on :8080
 make backend-test  # run Go backend tests
 make check         # run mobile and backend checks
 ```
+
+`apps/backend` environment variables: `DATABASE_URL` (required), `PORT` (default `8080`), `APP_ENV` (default `development`), `GOOGLE_CLIENT_IDS` (comma-separated Google OAuth client IDs), and `MIN_APP_VERSION` (optional semver minimum for `X-App-Version`).
