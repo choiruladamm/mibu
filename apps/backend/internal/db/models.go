@@ -3,3 +3,41 @@
 //   sqlc v1.31.1
 
 package db
+
+import (
+	"time"
+
+	"github.com/google/uuid"
+)
+
+type Identity struct {
+	ID        uuid.UUID
+	UserID    uuid.UUID
+	Issuer    string
+	Subject   string
+	Email     string
+	CreatedAt time.Time
+}
+
+type PasswordCredential struct {
+	UserID       uuid.UUID
+	PasswordHash string
+	UpdatedAt    time.Time
+}
+
+type Session struct {
+	ID         uuid.UUID
+	UserID     uuid.UUID
+	TokenHash  []byte
+	DeviceName string
+	CreatedAt  time.Time
+	LastSeenAt time.Time
+	RevokedAt  *time.Time
+}
+
+type User struct {
+	ID        uuid.UUID
+	Email     string
+	IsQa      bool
+	CreatedAt time.Time
+}

@@ -3,8 +3,11 @@ package server
 
 import (
 	"errors"
+	"fmt"
 	"os"
 	"strings"
+
+	"github.com/choiruladamm/mibu/apps/backend/internal/auth"
 )
 
 const (
@@ -14,9 +17,11 @@ const (
 
 // Config holds runtime settings loaded from environment variables.
 type Config struct {
-	DatabaseURL string
-	Port        string
-	Env         string
+	DatabaseURL     string
+	Port            string
+	Env             string
+	GoogleClientIDs []string
+	MinAppVersion   string
 }
 
 // LoadConfig reads server configuration from environment variables.
@@ -36,9 +41,32 @@ func LoadConfig() (Config, error) {
 		env = defaultEnv
 	}
 
+	googleClientIDs := parseCSVEnv(os.Getenv("GOOGLE_CLIENT_IDS"))
+
+	minAppVersion := strings.TrimSpace(os.Getenv("MIN_APP_VERSION"))
+	if minAppVersion != "" {
+		if _, err := auth.ParseVersion(minAppVersion); err != nil {
+			return Config{}, fmt.Errorf("invalid min app version %q: %w", minAppVersion, err)
+		}
+	}
+
 	return Config{
-		DatabaseURL: databaseURL,
-		Port:        port,
-		Env:         env,
+		DatabaseURL:     databaseURL,
+		Port:            port,
+		Env:             env,
+		GoogleClientIDs: googleClientIDs,
+		MinAppVersion:   minAppVersion,
 	}, nil
+}
+
+func parseCSVEnv(raw string) []string {
+	values := []string{}
+
+	for item := range strings.SplitSeq(raw, ",") {
+		if trimmed := strings.TrimSpace(item); trimmed != "" {
+			values = append(values, trimmed)
+		}
+	}
+
+	return values
 }
