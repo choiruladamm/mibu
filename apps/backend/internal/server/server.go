@@ -1,0 +1,98 @@
+package server
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"time"
+
+	"github.com/gofiber/fiber/v3"
+	"github.com/gofiber/fiber/v3/middleware/recover"
+	"github.com/jackc/pgx/v5/pgxpool"
+)
+
+const healthPingTimeout = 2 * time.Second
+
+// New constructs the Fiber HTTP application with middleware and routes.
+func New(pool *pgxpool.Pool, logger *slog.Logger) *fiber.App {
+	if logger == nil {
+		logger = slog.Default()
+	}
+
+	app := fiber.New(fiber.Config{
+		ErrorHandler: errorHandler(logger),
+	})
+
+	app.Use(recover.New())
+	app.Use(requestLogger(logger))
+
+	app.Get("/health", healthHandler(pool, logger))
+
+	return app
+}
+
+func healthHandler(pool *pgxpool.Pool, logger *slog.Logger) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		ctx, cancel := context.WithTimeout(c.Context(), healthPingTimeout)
+		defer cancel()
+
+		if err := pool.Ping(ctx); err != nil {
+			logger.ErrorContext(ctx, "health check ping failed", "err", err)
+
+			return c.Status(fiber.StatusServiceUnavailable).JSON(fiber.Map{
+				"status": "unavailable",
+			})
+		}
+
+		return c.Status(fiber.StatusOK).JSON(fiber.Map{
+			"status": "ok",
+		})
+	}
+}
+
+func requestLogger(logger *slog.Logger) fiber.Handler {
+	return func(c fiber.Ctx) error {
+		start := time.Now()
+		err := c.Next()
+		status := c.Response().StatusCode()
+
+		if fiberErr, ok := errors.AsType[*fiber.Error](err); ok {
+			status = fiberErr.Code
+		} else if err != nil {
+			status = fiber.StatusInternalServerError
+		}
+
+		logger.InfoContext(
+			c.Context(),
+			"http request",
+			"method", c.Method(),
+			"path", c.Path(),
+			"status", status,
+			"duration_ms", time.Since(start).Milliseconds(),
+		)
+
+		return err
+	}
+}
+
+func errorHandler(logger *slog.Logger) fiber.ErrorHandler {
+	return func(c fiber.Ctx, err error) error {
+		if fiberErr, ok := errors.AsType[*fiber.Error](err); ok {
+			return c.Status(fiberErr.Code).JSON(fiber.Map{
+				"error": fiberErr.Message,
+			})
+		}
+
+		logger.ErrorContext(
+			c.Context(),
+			"unhandled request error",
+			"method", c.Method(),
+			"path", c.Path(),
+			"err", err,
+		)
+
+		return c.Status(fiber.StatusInternalServerError).JSON(fiber.Map{
+			"error": "internal server error",
+		})
+	}
+}

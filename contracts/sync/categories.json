@@ -1,0 +1,25 @@
+{
+  "entity": "categories",
+  "fields": {
+    "id": { "type": "uuid", "nullable": false },
+    "created_at": { "type": "timestamp", "nullable": false },
+    "updated_at": { "type": "timestamp", "nullable": false },
+    "deleted_at": { "type": "timestamp", "nullable": true },
+    "emoji": { "type": "string", "nullable": false },
+    "name": { "type": "string", "nullable": false },
+    "kind": { "type": "enum", "nullable": false, "values": ["expense", "income"] },
+    "sort_order": { "type": "integer", "nullable": false, "default": 0 },
+    "is_payday": { "type": "boolean", "nullable": false, "default": false }
+  },
+  "example": {
+    "id": "550e8400-e29b-41d4-a716-446655440001",
+    "created_at": "2026-10-01T08:00:00Z",
+    "updated_at": "2026-10-01T08:00:00Z",
+    "deleted_at": null,
+    "emoji": "🍜",
+    "name": "makan",
+    "kind": "expense",
+    "sort_order": 0,
+    "is_payday": false
+  }
+}

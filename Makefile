@@ -1,8 +1,13 @@
 APP := apps/mobile
+BACKEND := apps/backend
 FLUTTER := cd $(APP) && fvm flutter
 DART := cd $(APP) && fvm dart
+PG_BIN := $(shell if [ -d /opt/homebrew/opt/postgresql@17/bin ]; then echo /opt/homebrew/opt/postgresql@17/bin/; elif [ -d /usr/local/opt/postgresql@17/bin ]; then echo /usr/local/opt/postgresql@17/bin/; fi)
+CREATEDB := $(PG_BIN)createdb
+DATABASE_URL ?= postgres://localhost:5432/mibu_dev?sslmode=disable
+TEST_DATABASE_URL ?= postgres://localhost:5432/mibu_test?sslmode=disable
 
-.PHONY: help get gen watch l10n run run-android fresh reset dev release dev-android release-android apk profile test analyze format check clean
+.PHONY: help get gen watch l10n run run-android fresh reset dev release dev-android release-android apk profile test analyze format check clean db-create backend-run backend-test backend-gen backend-migrate backend-lint
 
 help: ## list commands
 	@grep -E '^[a-z0-9-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
@@ -62,7 +67,32 @@ analyze: ## static analysis
 format: ## dart format lib + test
 	$(DART) format lib test
 
-check: format analyze test ## format, analyze, test
+check: format analyze test backend-lint backend-test ## format, analyze, test (mobile + backend)
 
 clean: ## flutter clean + pub get
 	$(FLUTTER) clean && fvm flutter pub get
+
+db-create: ## create mibu_dev and mibu_test on local PostgreSQL 17
+	@for db in mibu_dev mibu_test; do \
+		out=$$($(CREATEDB) "$$db" 2>&1) || case "$$out" in \
+			*"already exists"*) ;; \
+			*) echo "$$out" >&2; exit 1 ;; \
+		esac; \
+	done
+
+backend-run: ## run Go API server (DATABASE_URL, PORT)
+	cd $(BACKEND) && DATABASE_URL="$(DATABASE_URL)" go run ./cmd/api
+
+backend-test: ## run Go backend tests
+	cd $(BACKEND) && TEST_DATABASE_URL="$(TEST_DATABASE_URL)" go test -race ./...
+
+backend-gen: ## run sqlc codegen for Go backend
+	cd $(BACKEND) && go tool sqlc generate
+
+backend-migrate: ## run goose migrations up against DATABASE_URL
+	cd $(BACKEND) && go tool goose -dir internal/db/migrations postgres "$(DATABASE_URL)" up
+
+backend-lint: ## check gofmt, go vet, and golangci-lint on Go backend
+	@cd $(BACKEND) && unformatted=$$(gofmt -l .); if [ -n "$$unformatted" ]; then echo "gofmt needed:"; echo "$$unformatted"; exit 1; fi
+	cd $(BACKEND) && go vet ./...
+	cd $(BACKEND) && golangci-lint run ./...
