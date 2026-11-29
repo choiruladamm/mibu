@@ -1,0 +1,47 @@
+{
+  "request": {
+    "mutations": [
+      {
+        "mutation_id": "550e8400-e29b-41d4-a716-446655440100",
+        "group_id": "550e8400-e29b-41d4-a716-446655440200",
+        "entity": "transactions",
+        "id": "550e8400-e29b-41d4-a716-446655440010",
+        "patch": {
+          "amount": -45000,
+          "category_id": "550e8400-e29b-41d4-a716-446655440001",
+          "place": "warung bu tini",
+          "note": "makan siang",
+          "tags": "harian",
+          "at": "2026-10-15T12:30:00Z",
+          "created_at": "2026-10-15T12:30:00Z",
+          "updated_at": "2026-10-15T12:30:00Z",
+          "deleted_at": null
+        }
+      },
+      {
+        "mutation_id": "550e8400-e29b-41d4-a716-446655440101",
+        "group_id": "550e8400-e29b-41d4-a716-446655440200",
+        "entity": "categories",
+        "id": "550e8400-e29b-41d4-a716-446655440002",
+        "patch": {
+          "updated_at": "2026-10-15T12:30:00Z",
+          "deleted_at": "2026-10-15T12:30:00Z"
+        }
+      }
+    ]
+  },
+  "response": {
+    "results": [
+      {
+        "mutation_id": "550e8400-e29b-41d4-a716-446655440100",
+        "status": "applied",
+        "sync_id": 42
+      },
+      {
+        "mutation_id": "550e8400-e29b-41d4-a716-446655440101",
+        "status": "rejected",
+        "error": "unknown category"
+      }
+    ]
+  }
+}

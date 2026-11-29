@@ -1,0 +1,25 @@
+{
+  "entity": "profiles",
+  "fields": {
+    "id": { "type": "uuid", "nullable": false },
+    "created_at": { "type": "timestamp", "nullable": false },
+    "updated_at": { "type": "timestamp", "nullable": false },
+    "deleted_at": { "type": "timestamp", "nullable": true },
+    "payday": { "type": "integer", "nullable": false },
+    "hide_amounts": { "type": "integer", "nullable": false, "default": 0, "values": [0, 1, 2] },
+    "onboarded_at": { "type": "timestamp", "nullable": true },
+    "recent_searches": { "type": "string", "nullable": false, "default": "" },
+    "pockets_intro_seen": { "type": "boolean", "nullable": false, "default": false }
+  },
+  "example": {
+    "id": "550e8400-e29b-41d4-a716-446655440000",
+    "created_at": "2026-10-01T08:00:00Z",
+    "updated_at": "2026-10-01T08:05:00Z",
+    "deleted_at": null,
+    "payday": 25,
+    "hide_amounts": 0,
+    "onboarded_at": "2026-10-01T08:05:00Z",
+    "recent_searches": "kopi\nbensin",
+    "pockets_intro_seen": true
+  }
+}

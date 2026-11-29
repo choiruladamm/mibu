@@ -15,3 +15,20 @@
 Track income and expenses, plan spending around payday, and set limits for the things that matter to you. mibu shows how much is left in your budget and what you can safely spend each day.
 
 Your data stays on your device. No account or internet connection required.
+
+## Development
+
+Monorepo layout:
+
+- `apps/mobile` — Flutter app (iOS and Android, Drift, Riverpod)
+- `apps/backend` — Go API server (GoFiber v3, PostgreSQL, pgx v5, sqlc, goose)
+- `contracts/sync` — Shared sync protocol fixtures
+
+Run `make help` at the repository root to list targets:
+
+```sh
+make db-create     # create mibu_dev and mibu_test on local PostgreSQL 17
+make backend-run   # start the Go API server on :8080
+make backend-test  # run Go backend tests
+make check         # run mobile and backend checks
+```

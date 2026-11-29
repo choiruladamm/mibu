@@ -1,0 +1,23 @@
+{
+  "entity": "period_rules",
+  "fields": {
+    "id": { "type": "uuid", "nullable": false },
+    "created_at": { "type": "timestamp", "nullable": false },
+    "updated_at": { "type": "timestamp", "nullable": false },
+    "deleted_at": { "type": "timestamp", "nullable": true },
+    "effective_from": { "type": "timestamp", "nullable": false },
+    "mode": { "type": "enum", "nullable": false, "values": ["calendar", "payday"] },
+    "payday_day": { "type": "integer", "nullable": false },
+    "shift": { "type": "enum", "nullable": false, "default": "none", "values": ["none", "previousWorkday"] }
+  },
+  "example": {
+    "id": "550e8400-e29b-41d4-a716-446655440040",
+    "created_at": "2026-10-01T08:05:00Z",
+    "updated_at": "2026-10-01T08:05:00Z",
+    "deleted_at": null,
+    "effective_from": "1971-01-01T00:00:00Z",
+    "mode": "payday",
+    "payday_day": 25,
+    "shift": "previousWorkday"
+  }
+}

@@ -1,6 +1,6 @@
 # mibu
 
-Personal finance app for iOS and Android (Indonesia, IDR, used daily): record money and organize it into pockets. Fully local: no login, no backend. Flutter app lives in `apps/mobile`; run `make help` at the root, or `fvm flutter` / `fvm dart` from `apps/mobile`.
+Personal finance app for iOS and Android (Indonesia, IDR, used daily): record money and organize it into pockets. Flutter app lives in `apps/mobile` and the Go API backend in `apps/backend` (see `docs/backend.md` and `.claude/rules/backend.md`); run `make help` at the root, or `fvm flutter` / `fvm dart` from `apps/mobile`.
 
 ## Sources of truth
 
@@ -35,7 +35,8 @@ The schema is released and people's data lives in `com.mibu.mibu`.
 
 - After changing Drift tables run `make gen` and commit the `*.g.dart` files.
 - Small change: `dart format` + `dart analyze` on touched files, then only the covering tests (`fvm flutter test <paths> --timeout 30s`).
-- Full `make check` only for wide changes: schema/migrations, models/codegen, shared widgets, routing/theme, or many features. Skip re-running it for a small follow-up.
+- Full `make check` runs both mobile and backend checks (`backend-lint`, `backend-test`); use it for wide changes (schema/migrations, models/codegen, shared widgets, routing/theme, or many features). Skip re-running it for a small follow-up.
+- Backend targets: `make db-create`, `make backend-run`, `make backend-test`, `make backend-gen`, `make backend-migrate`, `make backend-lint`.
 - `test/ui/copy_guard_test.dart` reads `lib/ui` by relative path; run it from `apps/mobile` (`make test` does).
 - Commit once the checks you ran exit 0, and report which ran and whether the full suite was skipped.
 
