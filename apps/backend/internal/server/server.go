@@ -7,7 +7,7 @@ import (
 	"time"
 
 	"github.com/gofiber/fiber/v3"
-	"github.com/gofiber/fiber/v3/middleware/recover"
+	recoverer "github.com/gofiber/fiber/v3/middleware/recover"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -23,7 +23,7 @@ func New(pool *pgxpool.Pool, logger *slog.Logger) *fiber.App {
 		ErrorHandler: errorHandler(logger),
 	})
 
-	app.Use(recover.New())
+	app.Use(recoverer.New())
 	app.Use(requestLogger(logger))
 
 	app.Get("/health", healthHandler(pool, logger))

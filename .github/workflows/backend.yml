@@ -61,7 +61,7 @@ jobs:
         uses: golangci/golangci-lint-action@v7
         with:
           working-directory: apps/backend
-          version: latest
+          version: v2.12.2 # match local golangci-lint
 
       - name: Run tests
         env:
