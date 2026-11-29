@@ -138,10 +138,26 @@ func Push(
 		}
 	}
 
+	maxSyncID := maxAppliedSyncID(results)
+
+	// Postgres delivers NOTIFY only on commit, so a rolled-back push never pokes.
+	if maxSyncID > 0 {
+		if err := db.New(tx).NotifySync(ctx, formatPokePayload(userID, maxSyncID)); err != nil {
+			return PushResponse{}, fmt.Errorf("notify sync: %w", err)
+		}
+	}
+
 	if err := tx.Commit(ctx); err != nil {
 		return PushResponse{}, fmt.Errorf("commit sync push tx: %w", err)
 	}
 
+	return PushResponse{
+		Results: results,
+		SyncID:  maxSyncID,
+	}, nil
+}
+
+func maxAppliedSyncID(results []MutationResult) int64 {
 	var maxSyncID int64
 
 	for _, r := range results {
@@ -150,10 +166,7 @@ func Push(
 		}
 	}
 
-	return PushResponse{
-		Results: results,
-		SyncID:  maxSyncID,
-	}, nil
+	return maxSyncID
 }
 
 // Pull returns up to limit records for userID with sync_id greater than after,

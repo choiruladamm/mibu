@@ -144,6 +144,19 @@ func (q *Queries) LockUserForSync(ctx context.Context, id uuid.UUID) (uuid.UUID,
 	return id_2, err
 }
 
+const maxSyncID = `-- name: MaxSyncID :one
+SELECT COALESCE(MAX(sync_id), 0)::bigint AS sync_id
+FROM records
+WHERE user_id = $1
+`
+
+func (q *Queries) MaxSyncID(ctx context.Context, userID uuid.UUID) (int64, error) {
+	row := q.db.QueryRow(ctx, maxSyncID, userID)
+	var sync_id int64
+	err := row.Scan(&sync_id)
+	return sync_id, err
+}
+
 const nextSyncID = `-- name: NextSyncID :one
 SELECT nextval('sync_id_seq')::bigint AS sync_id
 `
@@ -153,6 +166,15 @@ func (q *Queries) NextSyncID(ctx context.Context) (int64, error) {
 	var sync_id int64
 	err := row.Scan(&sync_id)
 	return sync_id, err
+}
+
+const notifySync = `-- name: NotifySync :exec
+SELECT pg_notify('sync', $1::text)
+`
+
+func (q *Queries) NotifySync(ctx context.Context, payload string) error {
+	_, err := q.db.Exec(ctx, notifySync, payload)
+	return err
 }
 
 const recordExists = `-- name: RecordExists :one

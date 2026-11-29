@@ -73,6 +73,7 @@ Sync transactions, categories and pockets, budgets, limits, period rules, and th
 - Pulled records are written with an applying flag that the outbox triggers skip, so they are not re-enqueued. A pulled change never overwrites a field that still has a pending local change; that local value is pushed later and wins by server order.
 - The server serializes pushes per account (row lock on the user), so sync IDs become visible to that account's pulls in increasing order and a cursor never skips a late commit.
 - Clients keep a WebSocket open at `/sync/ws` while the app is in the foreground. After a commit the server runs `NOTIFY` for the account; every API instance holding that account's sockets sends `poke {sync_id}`, and clients pull.
+- The socket uses the same `Authorization: Bearer` session as other requests. The server only sends `{"type":"poke","sync_id":N}`: one on connect with the account's latest sync ID (0 if none), then one per committed push (pokes for a slow socket coalesce to the latest), and one to every socket after the server's listener reconnects. It pings every 30 seconds and drops a socket that answers no ping for 60 seconds. Clients never send messages.
 - Clients also sync on app start, resume, reconnect, and one second after a local write.
 
 ### Conflicts

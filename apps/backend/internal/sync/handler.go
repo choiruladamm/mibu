@@ -5,18 +5,53 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/gofiber/contrib/v3/websocket"
 	"github.com/gofiber/fiber/v3"
+	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"github.com/choiruladamm/mibu/apps/backend/internal/auth"
 )
 
-// RegisterRoutes mounts the sync push and pull endpoints behind session authentication.
-func RegisterRoutes(app *fiber.App, pool *pgxpool.Pool) {
+type socketUserKey struct{}
+
+// RegisterRoutes mounts the sync push and pull endpoints behind session authentication,
+// and the realtime socket when hub is not nil.
+func RegisterRoutes(app *fiber.App, pool *pgxpool.Pool, hub *Hub) {
 	requireAuth := auth.SessionMiddleware(pool)
 
 	app.Post("/sync/push", requireAuth, pushHandler(pool))
 	app.Get("/sync/pull", requireAuth, pullHandler(pool))
+
+	if hub != nil {
+		app.Get("/sync/ws", requireAuth, socketAuthHandler, websocket.New(socketHandler(hub)))
+	}
+}
+
+// socketAuthHandler hands the authenticated user to the socket: the upgraded
+// connection keeps a copy of the request locals.
+func socketAuthHandler(c fiber.Ctx) error {
+	userID, ok := auth.UserIDFromContext(c)
+	if !ok {
+		return fiber.NewError(fiber.StatusUnauthorized, "unauthorized")
+	}
+
+	fiber.Locals(c, socketUserKey{}, userID)
+
+	return c.Next()
+}
+
+func socketHandler(hub *Hub) func(*websocket.Conn) {
+	return func(conn *websocket.Conn) {
+		userID, ok := conn.Locals(socketUserKey{}).(uuid.UUID)
+		if !ok || userID == uuid.Nil {
+			closeSocket(conn)
+
+			return
+		}
+
+		hub.serve(conn, userID)
+	}
 }
 
 func pushHandler(pool *pgxpool.Pool) fiber.Handler {

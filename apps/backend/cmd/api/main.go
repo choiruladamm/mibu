@@ -15,6 +15,7 @@ import (
 	"github.com/choiruladamm/mibu/apps/backend/internal/auth"
 	"github.com/choiruladamm/mibu/apps/backend/internal/db"
 	"github.com/choiruladamm/mibu/apps/backend/internal/server"
+	"github.com/choiruladamm/mibu/apps/backend/internal/sync"
 )
 
 const (
@@ -68,10 +69,19 @@ func run(ctx context.Context) error {
 		}
 	}
 
+	hub, err := sync.StartHub(startupCtx, pool, logger)
+	if err != nil {
+		return fmt.Errorf("start sync hub: %w", err)
+	}
+	// Runs before the deferred pool.Close: stops the listener and closes open sockets,
+	// which the server's graceful shutdown leaves alone once upgraded.
+	defer hub.Close()
+
 	app := server.New(pool, server.Options{
 		Logger:         logger,
 		GoogleVerifier: googleVerifier,
 		MinAppVersion:  cfg.MinAppVersion,
+		SyncHub:        hub,
 	})
 	addr := ":" + cfg.Port
 
