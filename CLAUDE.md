@@ -6,7 +6,8 @@ Personal finance app for iOS and Android (Indonesia, IDR, used daily): record mo
 
 - **Product, formulas, flows:** [docs/](docs/README.md), one file per topic. Read the relevant file before working on a feature, and take formulas (safe to spend, statistics, CSV, periods) from there. Cite docs by path, not section number. `docs/features.md` mixes shipped features with undecided proposals; build a proposal only when asked.
 - **UI design:** Claude Design "mibu", https://claude.ai/artifact/25RLRcYScmmPDzjBvg9Zz8. Read the relevant screen board with the Artifact tool. Screen IDs (02.1, 07.2) are board titles; use them in comments and issues. Boards were renumbered on 2026-10-10; `docs/features.md` maps old IDs.
-- **Tasks:** GitHub issues labeled `area:*`, one issue per unit of work. Start one only when every issue on its **Depends on** / **Tergantung** line is closed; tick scope items as you finish them.
+- **Tasks:** GitHub issues labeled `area:*`, one issue per unit of work. Start one only when every issue on its **Depends on** / **Tergantung** line is closed; tick scope items as you finish them. Under an integration branch (parent issue names one, e.g. `feat/backend` for #48), a dependency counts as done once its PR is merged into that branch.
+- **Skills:** an issue's **Skills** line names the skills and ctx7 docs to load before coding; pass the same list to any subagent. Backend mapping: `.claude/rules/backend.md`.
 
 ## Workflow
 
